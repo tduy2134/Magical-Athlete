@@ -1,0 +1,37 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Đường đua kỳ quái</title><style>
+body{max-width:760px;margin:auto;padding:12px;font:15px/1.5 system-ui;background:#eef3fb;color:#1c2140}
+button,input{font:inherit;padding:8px 12px;margin:3px;border-radius:8px;border:2px solid #1c2140;background:#fff;color:#1c2140}
+#track{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:4px;margin:10px 0}
+.sq{min-height:58px;border-radius:8px;padding:2px 4px;font-size:12px}
+.t{display:inline-block;width:22px;text-align:center;border-radius:50%;background:#1c2140;color:#fff;margin:1px}
+#log{font-size:13px;max-height:200px;overflow:auto}</style></head><body>
+<h1>Đường đua kỳ quái</h1>
+<div id="join"><input id="name" placeholder="Tên" maxlength="16"><input id="room" placeholder="Mã phòng" maxlength="8"><button id="go">Vào phòng</button></div>
+<div id="act"></div><div id="track"></div><div id="players"></div><hr><div id="log"></div>
+<script>
+const $=i=>document.getElementById(i),esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let token=localStorage.token||(localStorage.token=Math.random().toString(36).slice(2)+Date.now().toString(36)),room,D,S;
+$('room').value=new URLSearchParams(location.search).get('room')||Math.random().toString(36).slice(2,6).toUpperCase();
+const send=m=>fetch('/act',{method:'POST',body:JSON.stringify({room,token,v:S?.v,...m})});
+$('go').onclick=async()=>{room=$('room').value.trim().toUpperCase();if(!room)return;D=await(await fetch('/data')).json();
+ await send({type:'join',name:$('name').value});history.replaceState(0,'','?room='+encodeURIComponent(room));$('join').hidden=true;
+ new EventSource('/events?'+new URLSearchParams({room,token})).onmessage=e=>{S=JSON.parse(e.data);render()}};
+const say=t=>{const d=document.createElement('div');d.textContent=t;$('act').append(d)};
+const btn=(t,m)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>send(m);$('act').append(b)};
+const nm=id=>D.POWERS[id][0],full=id=>nm(id)+': '+D.POWERS[id][1];
+function render(){const P=S.players,me=S.me;$('act').textContent='';
+ say('Phòng '+room+(me<0?' (bạn đang xem)':'')+'. Gửi link trên thanh địa chỉ cho bạn bè.');
+ if(S.phase=='lobby'){say('Đang có '+P.length+'/6 người (cần ít nhất 3).');if(me==0&&P.length>=3)btn('Bắt đầu',{type:'start'})}
+ if(S.phase=='draft'){say('Lượt chọn của '+P[S.drafter].name);for(const id of S.pool)S.drafter==me?btn(full(id),{type:'draft',id}):say(full(id));
+  if(me>=0)say('Đội của bạn: '+P[me].hand.map(nm).join(', '))}
+ if(S.phase=='pick'){say('Chặng '+(S.race+1)+': chờ mọi người chọn. Đã chọn: '+(P.filter(p=>p.picked).map(p=>p.name).join(', ')||'chưa ai'));
+  if(me>=0&&!P[me].picked)for(const id of P[me].hand)btn(full(id),{type:'pick',id})}
+ if(S.phase=='race'){say('Chặng '+(S.race+1)+(S.race%2?' (Wild, vị trí ô đặc biệt là tạm)':' (Mild)')+'. Lượt của '+P[S.turn].name+(S.die?', đổ được '+S.die:''));
+  S.actions.forEach((l,n)=>btn(l,{type:'act',n}));S.racers.forEach((r,i)=>say((i+1)+'. '+nm(r.id)+': '+D.POWERS[r.power][1]))}
+ if(S.phase=='end')say('🏆 Thắng: '+P.filter(p=>p.score==Math.max(...P.map(x=>x.score))).map(p=>p.name).join(', '));
+ if(me==0&&S.phase=='end')btn('Chơi ván mới',{type:'reset'});
+ const W=S.race%2?D.WILD:null;
+ $('track').innerHTML=[...Array(D.END+1).keys()].map(k=>`<div class="sq" style="background:${['#f2a0cc','#ffc93c','#58c98a','#77b4ef'][k%4]}">${k==0?'Xuất phát':k==D.END?'Đích':k} ${W?.arrow[k]?(W.arrow[k]>0?'⏩':'⏪'):''}${W?.trip.includes(k)?'🪨':''}${W?.star.includes(k)?'⭐':''}<br>${S.racers.map((r,i)=>r.pos==k&&!r.out?`<span class="t">${i+1}</span>`:'').join('')}</div>`).join('');
+ $('players').innerHTML=P.map((p,i)=>`<div><span class="t">${i+1}</span> ${esc(p.name)}${i==me?' (bạn)':''}: ${p.score} điểm${S.racers[i]?.trip?', đang ngã':''}${S.racers[i]?.out?', bị loại':''}</div>`).join('');
+ $('log').innerHTML=S.log.map(t=>'<div>'+esc(t)+'</div>').join('')}
+</script></body></html>
